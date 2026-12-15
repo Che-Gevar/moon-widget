@@ -1347,9 +1347,20 @@ short_practice = {
     "2027-01-22": "Полнолуние: 5–10 мин глубокой визуализации."
 }
 
+focus_line = short_focus.get(
+    data["title"],
+    data["main"].split(".")[0] + "."
+)
+
+money_parts = [p.strip() for p in data["money"].split(".") if p.strip()]
+money_line = money_parts[0] + "."
+if len(money_parts) > 1 and len(money_line) < 70:
+    money_line += " " + money_parts[1] + "."
+
 lines = [
     data["title"],
-    short_focus.get(data["title"], data["main"].split(".")[0] + ".")
+    "Фокус: " + focus_line,
+    "Деньги: " + money_line
 ]
 
 if today in short_practice:
