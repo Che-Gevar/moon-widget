@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "update.py"
+      - "test_update.py"
       - ".github/workflows/daily.yml"
 
 permissions:
@@ -34,6 +35,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Test date rollover and cached forecasts
+        run: python -m unittest -v
+
       - name: Build and verify Widgy feed
         run: |
           python update.py
@@ -43,15 +47,14 @@ jobs:
           from pathlib import Path
           from zoneinfo import ZoneInfo
           data = json.loads(Path("today.json").read_text(encoding="utf-8"))
-          now = datetime.now(ZoneInfo("Europe/Moscow"))
-          months = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
-          if data["date"] == now.date().isoformat():
-              print("::warning::No forecast prepared for " + data["date"])
-          elif data["date"] != f"{now.day} {months[now.month - 1]}":
-              raise SystemExit("Missing or stale forecast for " + now.date().isoformat())
-          if not data["widget_text"].strip():
-              raise SystemExit("Empty widget text")
-          print("Validated feed for", now.date())
+          today = datetime.now(ZoneInfo("Europe/Moscow")).date().isoformat()
+          if data["date_iso"] != today or not data["widget_text"].strip():
+              raise SystemExit("Stale or empty widget text for " + today)
+          if today not in data["by_date"]:
+              print("::warning::No forecast prepared for " + today)
+          elif data["by_date"][today] != data["widget_text"]:
+              raise SystemExit("Widgy text does not match the calendar")
+          print("Validated feed for", today)
           PY
 
       - name: Publish only changed data

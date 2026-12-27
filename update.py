@@ -1,5 +1,6 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 forecast = {
@@ -1292,21 +1293,7 @@ forecast.update({
     }
 })
 
-today = datetime.now(
-    ZoneInfo("Europe/Moscow")
-).strftime("%Y-%m-%d")
-
-
-data = forecast.get(today, {
-    "date": today,
-    "moon": "—",
-    "phase": "—",
-    "title": "НАБЛЮДАЙ",
-    "main": "На этот день прогноз пока не подготовлен.",
-    "money": "Не принимай решение на автомате.",
-    "relations": "Наблюдай за своим состоянием."
-})
-
+MOSCOW = ZoneInfo("Europe/Moscow")
 
 short_focus = {
     "СВЕРЬ ДВА ПОЛЮСА": "Сравни две стороны и не спеши с выводом.",
@@ -1347,32 +1334,53 @@ short_practice = {
     "2027-01-22": "Полнолуние: 5–10 мин глубокой визуализации."
 }
 
-focus_line = short_focus.get(
-    data["title"],
-    data["main"].split(".")[0] + "."
-)
 
-money_parts = [p.strip() for p in data["money"].split(".") if p.strip()]
-money_line = money_parts[0] + "."
-if len(money_parts) > 1 and len(money_line) < 70:
-    money_line += " " + money_parts[1] + "."
+def widget_text(day, entry):
+    """Keep the original forecast intact and shorten only the Widgy view."""
+    key = day.isoformat()
+    title = entry["title"]
+    focus = short_focus.get(title) or entry["main"].split(".", 1)[0] + "."
+    parts = [s.strip() for s in entry["money"].split(".") if s.strip()]
+    lines = [
+        f"{day:%d.%m} · {title}",
+        "Фокус: " + focus,
+        "Деньги: " + parts[0] + ".",
+    ]
+    if key in short_practice:
+        lines.append(short_practice[key])
+    elif len(parts) > 1 and len(parts[0]) + 1 < 70:
+        extra = " " + parts[1] + "."
+        if len("\n".join(lines)) + len(extra) <= 195:
+            lines[-1] += extra
+    return "\n".join(lines)
 
-lines = [
-    data["title"],
-    "Фокус: " + focus_line,
-    "Деньги: " + money_line
-]
 
-if today in short_practice:
-    lines.append(short_practice[today])
+def build_feed(now):
+    today = now.astimezone(MOSCOW).date()
+    key = today.isoformat()
+    data = dict(forecast.get(key, {
+        "date": key,
+        "moon": "—",
+        "phase": "—",
+        "title": "НАБЛЮДАЙ",
+        "main": "На этот день прогноз пока не подготовлен.",
+        "money": "Не принимай решение на автомате.",
+        "relations": "Наблюдай за своим состоянием."
+    }))
+    # A cached response can still serve the correct day in the optional JS layer.
+    by_date = {}
+    for offset in range(7):
+        day = today + timedelta(days=offset)
+        iso = day.isoformat()
+        if iso in forecast:
+            by_date[iso] = widget_text(day, forecast[iso])
 
-data["widget_text"] = "\n".join(lines)
+    data["widget_text"] = by_date.get(key) or f"{today:%d.%m} · {data['main']}"
+    data["date_iso"] = key
+    data["by_date"] = by_date
+    return data
 
 
-with open("today.json", "w", encoding="utf-8") as f:
-    json.dump(
-        data,
-        f,
-        ensure_ascii=False,
-        indent=2
-    )
+if __name__ == "__main__":
+    feed = build_feed(datetime.now(MOSCOW))
+    Path("today.json").write_text(json.dumps(feed, ensure_ascii=False, indent=2), encoding="utf-8")
