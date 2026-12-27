@@ -2,41 +2,66 @@ name: Update Moon Widget
 
 on:
   schedule:
-    - cron: "17 21 * * *"
-    - cron: "17 22 * * *"
+    # UTC. Queue early attempts to cover delayed runners. The generator
+    # always uses the Moscow date at execution, never tomorrow's date.
+    - cron: "13,43 17-20 * * *"
+    - cron: "4,34 21 * * *"
+    - cron: "17 22,2 * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "update.py"
+      - ".github/workflows/daily.yml"
 
 permissions:
   contents: write
 
 concurrency:
   group: moon-widget-daily
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - name: Update today.json
-        run: python update.py
-
-      - name: Commit changes
+      - name: Build and verify Widgy feed
         run: |
+          python update.py
+          python - <<'PY'
+          import json
+          from datetime import datetime
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+          data = json.loads(Path("today.json").read_text(encoding="utf-8"))
+          now = datetime.now(ZoneInfo("Europe/Moscow"))
+          months = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
+          if data["date"] == now.date().isoformat():
+              print("::warning::No forecast prepared for " + data["date"])
+          elif data["date"] != f"{now.day} {months[now.month - 1]}":
+              raise SystemExit("Missing or stale forecast for " + now.date().isoformat())
+          if not data["widget_text"].strip():
+              raise SystemExit("Empty widget text")
+          print("Validated feed for", now.date())
+          PY
+
+      - name: Publish only changed data
+        run: |
+          git add -- today.json
+          if git diff --cached --quiet; then
+            echo "Already up to date"
+            exit 0
+          fi
           git config user.name "moon-widget-bot"
           git config user.email "moon-widget-bot@users.noreply.github.com"
-          git add today.json
-          if git diff --cached --quiet; then
-            echo "No changes"
-          else
-            git commit -m "Update daily lunar forecast"
-            git push
-          fi
+          git commit -m "Update daily lunar forecast"
+          git push origin HEAD:main
